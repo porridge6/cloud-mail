@@ -1,6 +1,12 @@
-# 安全修复记录（2026-12-29）
+# 安全修复记录（2026-12-29，2026-12-30 已部署并复测通过）
 
 针对渗透测试报告 `findings-20261229-233147.md` 的 3 个漏洞。
+
+## 部署与复测（2026-12-30 00:08 CST）
+
+- 补齐 GitHub Actions 密钥 9 个（NAME、CUSTOM_DOMAIN、DOMAIN、ADMIN、JWT_SECRET（新生成，旧会话全部失效）、CLOUDFLARE_API_TOKEN（新建 "cloud-mail-deploy"）、CLOUDFLARE_ACCOUNT_ID、D1_DATABASE_ID、KV_NAMESPACE_ID）。注意：Cloudflare 中实际在用的库名为 `cloudmail`（D1）与 `cloudmainKV`（KV），不是 `cloud-mail`；已核对表结构与键前缀后才填入 ID，否则部署会新建空库导致数据丢失。
+- 手动触发部署工作流 Run #2，1 分 41 秒成功（提交 ff332a8）。
+- 线上复测（未登录）：`/api/oss/auth-uid:1`、`/api/oss/setting:`、`/api/oss/attachments/<测试 key>` 均返回 401；`/attachments/<测试 key>` 返回 HTTP 401；不存在的 key 同样 401，不再有 200/500 存在性 oracle。首页仍可正常打开（HTTP 200）。
 
 ## 修复内容
 
