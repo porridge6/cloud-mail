@@ -11,6 +11,7 @@ import roleService from '../service/role-service';
 import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
+import { v4 as uuidv4 } from 'uuid';
 
 export async function email(message, env, ctx) {
 
@@ -120,7 +121,9 @@ export async function email(message, env, ctx) {
 
 		for (let item of email.attachments) {
 			let attachment = { ...item };
-			attachment.key = constant.ATTACHMENT_PREFIX + await fileUtils.getBuffHash(attachment.content) + fileUtils.getExtFileName(item.filename);
+			// SECURITY FIX: random UUID key instead of sha256(content), so
+			// an attachment URL cannot be computed from known file contents.
+			attachment.key = constant.ATTACHMENT_PREFIX + uuidv4().replace(/-/g, '') + fileUtils.getExtFileName(item.filename);
 			attachment.size = item.content.length ?? item.content.byteLength;
 			attachments.push(attachment);
 			if (attachment.contentId) {

@@ -1,7 +1,8 @@
 <p align="center">
     <img src="doc/demo/logo.png" width="80px" />
-    <h1 align="center">Cloud Mail</h1>
-    <p align="center">基于 Cloudflare 的简约响应式邮箱服务，支持邮件发送、附件收发 🎉</p> 
+    <h1 align="center">Porridge Mail</h1>
+    <p align="center">基于 Cloudflare 的简约响应式邮箱服务，支持邮件发送、附件收发 🎉</p>
+    <p align="center">自用分支：基于开源项目 <a href="https://github.com/maillab/cloud-mail">maillab/cloud-mail</a>（MIT 协议）二次开发，已修复附件与 KV 未授权访问等安全问题。</p>
     <p align="center">
         简体中文 | <a href="/README-en.md" style="margin-left: 5px">English </a>
     </p>

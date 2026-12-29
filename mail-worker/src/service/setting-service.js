@@ -9,6 +9,7 @@ import BizError from '../error/biz-error';
 import {t} from '../i18n/i18n'
 import verifyRecordService from './verify-record-service';
 import userContext from '../security/user-context';
+import { v4 as uuidv4 } from 'uuid';
 
 const settingService = {
 
@@ -177,7 +178,8 @@ const settingService = {
 			const file = fileUtils.base64ToFile(background)
 
 			const arrayBuffer = await file.arrayBuffer();
-			background = constant.BACKGROUND_PREFIX + await fileUtils.getBuffHash(arrayBuffer) + fileUtils.getExtFileName(file.name);
+			// SECURITY FIX: random UUID key instead of a content hash.
+			background = constant.BACKGROUND_PREFIX + uuidv4().replace(/-/g, '') + fileUtils.getExtFileName(file.name);
 
 
 			await r2Service.putObj(c, background, arrayBuffer, {

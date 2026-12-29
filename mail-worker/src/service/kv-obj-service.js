@@ -34,7 +34,17 @@ const kvObjService = {
 
 	async toObjResp(c, key) {
 
-		return await this.getObj(c, key);
+		// SECURITY FIX: a missing object used to make getObj return null,
+		// which the caller returned as a Response and crashed the Worker
+		// (Cloudflare 500 / 1101) — a 200-vs-500 existence oracle. Answer
+		// 404 with an empty body instead.
+		const obj = await this.getObj(c, key);
+
+		if (!obj) {
+			return new Response(null, { status: 404 });
+		}
+
+		return obj;
 
 	}
 

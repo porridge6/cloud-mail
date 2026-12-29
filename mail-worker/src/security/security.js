@@ -11,7 +11,12 @@ import app from '../hono/hono';
 const exclude = [
 	'/login',
 	'/register',
-	'/oss',
+	// SECURITY FIX (2026-12-29): '/oss' used to be excluded wholesale, which
+	// let anyone read any KV key (auth-uid:*, setting:, ...) via /api/oss/*.
+	// Only the public login-page background is unauthenticated now; every
+	// other /oss/* path goes through JWT + session checks below, and the
+	// /oss/* route itself enforces a key whitelist + ownership check.
+	'/oss/static/background/',
 	'/setting/websiteConfig',
 	'/webhooks',
 	'/init',

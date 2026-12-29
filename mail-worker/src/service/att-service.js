@@ -12,6 +12,55 @@ import settingService from "./setting-service";
 
 const attService = {
 
+	// SECURITY FIX (2026-12-29): ownership check for attachment downloads.
+	// An attachment may be downloaded only by a user who owns a copy of it
+	// (sender or recipient row in the attachments table) or by the admin.
+	// Returns false for unknown keys too, so callers can answer 404 for
+	// "not found" and "not yours" alike (no existence oracle).
+	async hasAccess(c, key, userId, userEmail) {
+		if (userEmail && c.env.admin && userEmail === c.env.admin) {
+			return true;
+		}
+		const rows = await orm(c).select().from(att).where(
+			and(
+				eq(att.key, key),
+				eq(att.userId, userId)
+			)
+		).limit(1).all();
+		return rows.length > 0;
+	},
+
+	// Variant for Telegram webapp links: the Telegram getEmail JWT carries
+	// an emailId (not a user session). Allow the attachment only if it
+	// belongs to that exact email.
+	async hasAccessByEmailId(c, key, emailId) {
+		const rows = await orm(c).select().from(att).where(
+			and(
+				eq(att.key, key),
+				eq(att.emailId, emailId)
+			)
+		).limit(1).all();
+		return rows.length > 0;
+	},
+
+	// SECURITY FIX (2026-12-29): write an object only if the key does not
+	// exist yet. Attachment keys used to be content hashes shared by all
+	// users, so re-uploading the same bytes overwrote another user's
+	// Content-Disposition metadata. New keys are random UUIDs (see
+	// saveSendAtt / email.js), and this guard protects legacy shared keys.
+	async putAttIfAbsent(c, key, content, metadata) {
+		let exists = false;
+		try {
+			exists = !!(await r2Service.getObj(c, key));
+		} catch (e) {
+			exists = false;
+		}
+		if (exists) {
+			return;
+		}
+		await r2Service.putObj(c, key, content, metadata);
+	},
+
 	async addAtt(c, attachments) {
 
 		for (let attachment of attachments) {
@@ -20,14 +69,19 @@ const attService = {
 				contentType: attachment.mimeType,
 			}
 
+			// SECURITY FIX: strip CR/LF, path separators and control chars
+			// from filenames so they cannot inject response headers or
+			// break downloads (see finding #5: CRLF filename -> 500).
+			const safeName = sanitizeFilename(attachment.filename);
+
 			if (!attachment.contentId) {
-				metadate.contentDisposition = `attachment;filename=${attachment.filename}`
+				metadate.contentDisposition = `attachment;filename=${safeName}`
 			} else {
-				metadate.contentDisposition = `inline;filename=${attachment.filename}`
+				metadate.contentDisposition = `inline;filename=${safeName}`
 				metadate.cacheControl = `max-age=259200`
 			}
 
-			await r2Service.putObj(c, attachment.key, attachment.content, metadate);
+			await this.putAttIfAbsent(c, attachment.key, attachment.content, metadate);
 
 		}
 
@@ -65,7 +119,9 @@ const attService = {
 				const file = fileUtils.base64ToFile(src);
 				const buff = await file.arrayBuffer();
 				const cid = uuidv4().replace(/-/g, '');
-				const key = constant.ATTACHMENT_PREFIX + await fileUtils.getBuffHash(buff) + fileUtils.getExtFileName(file.name);
+				// SECURITY FIX: random key instead of sha256(content) so the
+				// key is not predictable from the file contents.
+				const key = constant.ATTACHMENT_PREFIX + uuidv4().replace(/-/g, '') + fileUtils.getExtFileName(file.name);
 
 				img.setAttribute('src', 'cid:' + cid);
 
@@ -152,11 +208,14 @@ const attService = {
 
 		for (let att of attList) {
 			att.buff = fileUtils.base64ToUint8Array(att.content);
-			att.key = constant.ATTACHMENT_PREFIX + await fileUtils.getBuffHash(att.buff) + fileUtils.getExtFileName(att.filename);
+			// SECURITY FIX: random UUID key instead of sha256(content), so
+			// an attachment URL cannot be computed from known file contents
+			// and two users' identical files no longer share one object.
+			att.key = constant.ATTACHMENT_PREFIX + uuidv4().replace(/-/g, '') + fileUtils.getExtFileName(att.filename);
 			const attData = { userId, accountId, emailId };
 			attData.key = att.key;
 			attData.size = att.buff.length;
-			attData.filename = att.filename;
+			attData.filename = sanitizeFilename(att.filename);
 			attData.mimeType = att.type;
 			attData.type = attConst.type.ATT;
 			attDataList.push(attData);
@@ -165,9 +224,9 @@ const attService = {
 		await orm(c).insert(att).values(attDataList).run();
 
 		for (let att of attList) {
-			await r2Service.putObj(c, att.key, att.buff, {
+			await this.putAttIfAbsent(c, att.key, att.buff, {
 				contentType: att.type,
-				contentDisposition: `attachment;filename=${att.filename}`
+				contentDisposition: `attachment;filename=${sanitizeFilename(att.filename)}`
 			});
 		}
 
@@ -183,10 +242,10 @@ const attService = {
 			if (!attData.buff) {
 				continue;
 			}
-			await r2Service.putObj(c, attData.key, attData.buff, {
+			await this.putAttIfAbsent(c, attData.key, attData.buff, {
 				contentType: attData.mimeType,
 				cacheControl: `max-age=259200`,
-				contentDisposition: `inline;filename=${attData.filename}`
+				contentDisposition: `inline;filename=${sanitizeFilename(attData.filename)}`
 			});
 			delete attData.buff;
 		}
@@ -269,5 +328,17 @@ const attService = {
 		return orm(c).select().from(att).where(inArray(att.key, keys)).orderBy(desc(att.attId)).groupBy(att.key).all();
 	}
 };
+
+// SECURITY FIX: filenames are user-controlled and used to be written verbatim
+// into Content-Disposition. Strip CR/LF (header injection / 500), path
+// separators and other control characters, and cap the length.
+function sanitizeFilename(filename) {
+	if (!filename) {
+		return 'file';
+	}
+	return String(filename)
+		.replace(/[\r\n\x00-\x1f\x7f\/\\]/g, '_')
+		.slice(0, 200);
+}
 
 export default attService;
